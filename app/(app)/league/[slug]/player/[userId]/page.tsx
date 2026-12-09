@@ -3,11 +3,13 @@ import { Avatar, StatTile, Panel } from "@/components/ui";
 import {
   getActiveSeason,
   getLeague,
+  getBracketNodes,
   getPlayerGameLog,
   getTeamsWithRosters,
   type PlayerLogRow,
 } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
+import { playInSlotIds } from "@core/bracket";
 import { splitByPhase } from "@core/phase";
 import { aggregateLines, perGame, twosMade, type SeasonTotals } from "@core/stats";
 
@@ -127,10 +129,13 @@ export default async function PlayerPage({
     .maybeSingle();
   if (!profile) notFound();
 
-  const log = season ? await getPlayerGameLog(season.id, userId) : [];
-  // Two books, never added together: the regular season (the headline
-  // numbers) and the postseason — play-in plus playoffs.
-  const books = splitByPhase(log);
+  const [log, bracket] = season
+    ? await Promise.all([getPlayerGameLog(season.id, userId), getBracketNodes(season.id)])
+    : [[], []];
+  // Three books, never added together: the regular season (the headline
+  // numbers), the playoffs, and the play-in — which counts toward neither
+  // average and only appears on its own log.
+  const books = splitByPhase(log, playInSlotIds(bracket));
   // A sub game the commissioner chose not to count stays on the log, marked,
   // but out of every total and average.
   const counted = (rows: PlayerLogRow[]) => rows.filter((r) => r.sub?.counts !== false);
@@ -195,16 +200,21 @@ export default async function PlayerPage({
               { label: "Playoffs", totals: playoffTotals },
             ].filter((r) => r.totals.games > 0)}
           />
-          {playoffTotals.games > 0 ? (
+          {playoffTotals.games > 0 || books.playin.length > 0 ? (
             <p className="mt-3 text-[12.5px] text-ink-muted">
-              Playoffs include the play-in. They&rsquo;re kept apart from the regular
-              season — the numbers up top are regular season only.
+              Regular season and playoffs are kept apart — the numbers up top are
+              regular season only. The play-in counts toward neither.
             </p>
           ) : null}
         </Panel>
       ) : null}
 
-      <Panel eyebrow={books.playoffs.length > 0 ? "Regular season" : "Every game"} title="Game log">
+      <Panel
+        eyebrow={
+          books.playoffs.length > 0 || books.playin.length > 0 ? "Regular season" : "Every game"
+        }
+        title="Game log"
+      >
         {books.regular.length === 0 ? (
           <p className="text-sm text-ink-faint">
             No regular-season games recorded{season ? "" : " — no active season"}.
@@ -223,8 +233,14 @@ export default async function PlayerPage({
       </Panel>
 
       {books.playoffs.length > 0 ? (
-        <Panel eyebrow="Play-in and playoffs" title="Playoff game log">
+        <Panel eyebrow="Playoffs" title="Playoff game log">
           <GameLogTable rows={books.playoffs} />
+        </Panel>
+      ) : null}
+
+      {books.playin.length > 0 ? (
+        <Panel eyebrow="Not in any average" title="Play-in">
+          <GameLogTable rows={books.playin} />
         </Panel>
       ) : null}
     </div>

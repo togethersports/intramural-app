@@ -3,7 +3,8 @@
  * ports of lib/data.ts, minus anything that only makes sense on a server.
  */
 import { supabase } from "./supabase";
-import type { StatPhase } from "@core/phase";
+import { gamePhase, type StatPhase } from "@core/phase";
+import { playInSlotIds } from "@core/bracket";
 import type {
   GameRow,
   NotificationRow,
@@ -239,18 +240,33 @@ export async function getTeamsWithRosters(
 }
 
 /** One phase of the season's stat lines — regular season by default, so
-    play-in and playoff games never inflate season leaders (see core/phase). */
+    playoff games never inflate season leaders, and the play-in counts toward
+    neither book (see core/phase). */
 export async function getSeasonPlayerStats(
   seasonId: string,
   phase: StatPhase = "regular",
 ): Promise<PlayerGameStatRow[]> {
-  const { data: games } = await supabase
-    .from("games")
-    .select("id")
-    .eq("season_id", seasonId)
-    .eq("is_playoff", phase === "playoffs")
-    .in("status", ["final", "forfeit"]);
-  const ids = (games ?? []).map((g) => g.id as string);
+  const [{ data: games }, { data: nodes }] = await Promise.all([
+    supabase
+      .from("games")
+      .select("id, is_playoff, bracket_node_id")
+      .eq("season_id", seasonId)
+      .eq("is_playoff", phase === "playoffs")
+      .in("status", ["final", "forfeit"]),
+    phase === "playoffs"
+      ? supabase.from("bracket_nodes").select("id, round").eq("season_id", seasonId)
+      : Promise.resolve({ data: [] as { id: string; round: number }[] }),
+  ]);
+  const playIn = playInSlotIds((nodes ?? []) as { id: string; round: number }[]);
+  const ids = (games ?? [])
+    .filter(
+      (g) =>
+        gamePhase(
+          { is_playoff: g.is_playoff as boolean, bracket_node_id: g.bracket_node_id as string | null },
+          playIn,
+        ) === phase,
+    )
+    .map((g) => g.id as string);
   if (ids.length === 0) return [];
   const { data } = await supabase
     .from("player_game_stats")

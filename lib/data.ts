@@ -5,7 +5,8 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getUser } from "@/lib/auth";
 import type { LeagueRole } from "@core/league-constants";
-import type { StatPhase } from "@core/phase";
+import { gamePhase, type StatPhase } from "@core/phase";
+import { playInSlotIds } from "@core/bracket";
 import type {
   AvailabilityRow,
   BracketNodeRow,
@@ -586,8 +587,8 @@ export async function getLineups(gameId: string): Promise<LineupRow[]> {
 /**
  * Every player's stat lines for one phase of the season. Regular season by
  * default: leaders, team pages, awards and the overview are all about the
- * regular season, and play-in/playoff games (`is_playoff`) are a separate
- * book that is never added into it.
+ * regular season. Playoffs are a separate book that is never added into it,
+ * and the play-in counts toward neither (see core/phase).
  */
 export async function getSeasonPlayerStats(
   seasonId: string,
@@ -596,13 +597,25 @@ export async function getSeasonPlayerStats(
   (PlayerGameStatRow & { user_id: string; avatar_url: string | null })[]
 > {
   const supabase = await createClient();
-  const { data: games } = await supabase
-    .from("games")
-    .select("id")
-    .eq("season_id", seasonId)
-    .eq("is_playoff", phase === "playoffs")
-    .in("status", ["final", "forfeit"]);
-  const ids = (games ?? []).map((g) => g.id as string);
+  const [{ data: games }, nodes] = await Promise.all([
+    supabase
+      .from("games")
+      .select("id, is_playoff, bracket_node_id")
+      .eq("season_id", seasonId)
+      .eq("is_playoff", phase === "playoffs")
+      .in("status", ["final", "forfeit"]),
+    phase === "playoffs" ? getBracketNodes(seasonId) : Promise.resolve([]),
+  ]);
+  const playIn = playInSlotIds(nodes);
+  const ids = (games ?? [])
+    .filter(
+      (g) =>
+        gamePhase(
+          { is_playoff: g.is_playoff as boolean, bracket_node_id: g.bracket_node_id as string | null },
+          playIn,
+        ) === phase,
+    )
+    .map((g) => g.id as string);
   if (ids.length === 0) return [];
   const { data } = await supabase
     .from("player_game_stats")

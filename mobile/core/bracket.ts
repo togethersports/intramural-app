@@ -177,6 +177,13 @@ export function resolveBracket(
   return out;
 }
 
+/** The bracket slots that are play-in games — round 1 of a bracket that has
+    a play-in. Empty for a bracket without one. */
+export function playInSlotIds(nodes: { id: string; round: number }[]): Set<string> {
+  if (!hasPlayIn(nodes)) return new Set();
+  return new Set(nodes.filter((n) => n.round === 1).map((n) => n.id));
+}
+
 /**
  * Playoff games grouped by bracket round for a summary view, latest round
  * first — what's on now leads, the play-in sits at the bottom. Games not tied

@@ -35,7 +35,7 @@ function PhaseSwitch({ slug, phase }: { slug: string; phase: StatPhase }) {
             aria-current={active ? "page" : undefined}
             className={
               active
-                ? "inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-surface sm:flex-none"
+                ? "inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-on-ink sm:flex-none"
                 : "inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-5 text-[15px] font-medium text-ink-body transition-colors hover:bg-rule hover:text-ink sm:flex-none"
             }
           >
@@ -123,7 +123,7 @@ export default async function StatsPage({
             title={phase === "playoffs" ? "No playoff stats yet" : "No stats yet"}
             body={
               phase === "playoffs"
-                ? "Playoff leaders fill in after the first play-in or playoff game goes final. They are kept apart from the regular season."
+                ? "Playoff leaders fill in after the first playoff game goes final. They are kept apart from the regular season, and the play-in counts toward neither."
                 : "Leaderboards fill in after the first tracked game goes final."
             }
           />
