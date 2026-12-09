@@ -9,6 +9,7 @@ import { Avatar, EmptyState, Panel } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import {
   getActiveSeason,
+  getBracketNodes,
   getGames,
   getLeague,
   getPosts,
@@ -17,6 +18,7 @@ import {
   getSeasonStandings,
   getTeams,
 } from "@/lib/data";
+import { playoffRounds } from "@core/bracket";
 import { isLeagueAdmin } from "@core/league-constants";
 import { ConfirmForm } from "@/components/confirm-form";
 import { deleteLeaguePost } from "./actions";
@@ -67,14 +69,23 @@ export default async function LeagueOverviewPage({
     );
   }
 
-  const [games, teams, posts, statRows, standings, award] = await Promise.all([
+  const [games, teams, posts, statRows, standings, award, bracket] = await Promise.all([
     getGames(season.id),
     getTeams(season.id),
     getPosts(league.id, 12),
     getSeasonPlayerStats(season.id),
     getSeasonStandings(season.id),
     getLatestAward(season.id),
+    getBracketNodes(season.id),
   ]);
+
+  // Playoff games sit in weeks past the regular season (num_weeks + round),
+  // so "This week" never shows them. Once a bracket exists they get their own
+  // panel at the top: latest round first, the play-in at the bottom.
+  const postseason = playoffRounds(bracket, games);
+  const finalRound = bracket.length ? Math.max(...bracket.map((n) => n.round)) : 0;
+  const championId = bracket.find((n) => n.round === finalRound)?.winner_team_id ?? null;
+  const champion = championId ? teams.find((t) => t.id === championId) : undefined;
 
   const week = currentWeek(season.starts_on, season.num_weeks);
   const weekGames = games.filter((g) => g.week === week && !g.is_playoff);
@@ -103,6 +114,34 @@ export default async function LeagueOverviewPage({
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       <div className="space-y-5 lg:col-span-2">
+        {postseason.length > 0 ? (
+          <Panel
+            eyebrow={champion ? "Season complete" : "Postseason"}
+            title={champion ? `${champion.name} are champions` : "Playoffs"}
+            action={
+              <Link
+                href={`/league/${slug}/playoffs`}
+                className="inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold text-ink-body hover:text-ink"
+              >
+                Bracket <IconArrowRight size={16} />
+              </Link>
+            }
+          >
+            <div className="space-y-5">
+              {postseason.map((r) => (
+                <div key={r.round}>
+                  <p className="label mb-2">{r.name}</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {r.games.map((g) => (
+                      <GameCard key={g.id} game={g} slug={slug} />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        ) : null}
+
         {/* This week */}
         <Panel
           eyebrow={weekGames.length > 0 ? `Week ${week} of ${season.num_weeks}` : "Coming up"}

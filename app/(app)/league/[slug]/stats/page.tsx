@@ -192,8 +192,12 @@ export default async function StatsPage({
         })}
       </div>
 
-      <Panel title={`${phaseLabel(phase)} totals`} flush>
+      <Panel eyebrow="Full stats" title={phaseLabel(phase)} flush>
         <SeasonTable
+          // A new phase is a new table: remount so it opens on that phase's
+          // default view instead of keeping the other tab's toggle.
+          key={phase}
+          defaultMode={phase === "playoffs" ? "avg" : "totals"}
           slug={slug}
           rows={players.map((p) => ({
             userId: p.userId,

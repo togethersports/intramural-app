@@ -9,7 +9,7 @@ import {
 } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
 import { splitByPhase } from "@core/phase";
-import { aggregateLines, perGame, twosMade } from "@core/stats";
+import { aggregateLines, perGame, twosMade, type SeasonTotals } from "@core/stats";
 
 /** One book of a player's games — regular season or playoffs. */
 function GameLogTable({ rows }: { rows: PlayerLogRow[] }) {
@@ -62,6 +62,47 @@ function GameLogTable({ rows }: { rows: PlayerLogRow[] }) {
               </tr>
             );
           })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Per-game averages, one row per book (regular season, playoffs). +/− is
+    the running total, as everywhere else in the app. */
+function AveragesTable({ rows }: { rows: { label: string; totals: SeasonTotals }[] }) {
+  const avg = (n: number, games: number) => perGame(n, games).toFixed(1);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-ink-faint">
+            <th className="py-1.5 pr-2 font-medium"> </th>
+            {["GP", "PTS", "REB", "AST", "STL", "BLK", "2PM", "3PM", "FTM", "+/−"].map((h) => (
+              <th key={h} className="tabular px-2 py-1.5 text-right font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ label, totals: t }) => (
+            <tr key={label} className="border-t border-rule">
+              <td className="py-2.5 pr-2 font-semibold whitespace-nowrap">{label}</td>
+              <td className="tabular px-2 py-2.5 text-right">{t.games}</td>
+              <td className="tabular px-2 py-2.5 text-right font-semibold">{avg(t.pts, t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">{avg(t.reb, t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">{avg(t.ast, t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">{avg(t.stl, t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">{avg(t.blk, t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">{avg(twosMade(t), t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">{avg(t.tpm, t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">{avg(t.ftm, t.games)}</td>
+              <td className="tabular px-2 py-2.5 text-right">
+                {t.plus_minus > 0 ? `+${t.plus_minus}` : t.plus_minus}
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -146,30 +187,20 @@ export default async function PlayerPage({
         </div>
       ) : null}
 
-      {playoffTotals.games > 0 ? (
-        <Panel eyebrow="Play-in and playoffs" title="Playoff averages">
-          <div className="flex flex-wrap gap-6">
-            {[
-              [playoffTotals.games, "GP"],
-              [perGame(playoffTotals.pts, playoffTotals.games).toFixed(1), "PPG"],
-              [perGame(playoffTotals.reb, playoffTotals.games).toFixed(1), "RPG"],
-              [perGame(playoffTotals.ast, playoffTotals.games).toFixed(1), "APG"],
-              [
-                playoffTotals.plus_minus > 0
-                  ? `+${playoffTotals.plus_minus}`
-                  : playoffTotals.plus_minus,
-                "+/−",
-              ],
-            ].map(([v, label]) => (
-              <div key={label as string}>
-                <p className="num text-2xl">{v}</p>
-                <p className="text-xs font-medium text-ink-faint">{label}</p>
-              </div>
-            ))}
-          </div>
-          <p className="mt-3 text-[12.5px] text-ink-muted">
-            Kept apart from the regular season — the averages up top don&rsquo;t include these.
-          </p>
+      {totals.games > 0 || playoffTotals.games > 0 ? (
+        <Panel eyebrow="Per game" title="Averages">
+          <AveragesTable
+            rows={[
+              { label: "Regular season", totals },
+              { label: "Playoffs", totals: playoffTotals },
+            ].filter((r) => r.totals.games > 0)}
+          />
+          {playoffTotals.games > 0 ? (
+            <p className="mt-3 text-[12.5px] text-ink-muted">
+              Playoffs include the play-in. They&rsquo;re kept apart from the regular
+              season — the numbers up top are regular season only.
+            </p>
+          ) : null}
         </Panel>
       ) : null}
 

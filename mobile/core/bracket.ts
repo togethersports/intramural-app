@@ -177,6 +177,30 @@ export function resolveBracket(
   return out;
 }
 
+/**
+ * Playoff games grouped by bracket round for a summary view, latest round
+ * first — what's on now leads, the play-in sits at the bottom. Games not tied
+ * to a bracket slot are left out. Within a round, games keep their order.
+ */
+export function playoffRounds<G extends { bracket_node_id: string | null }>(
+  nodes: { id: string; round: number }[],
+  games: G[],
+): { round: number; name: string; games: G[] }[] {
+  if (nodes.length === 0) return [];
+  const roundOf = new Map(nodes.map((n) => [n.id, n.round]));
+  const maxRound = Math.max(...nodes.map((n) => n.round));
+  const playIn = hasPlayIn(nodes);
+  const byRound = new Map<number, G[]>();
+  for (const g of games) {
+    const round = g.bracket_node_id ? roundOf.get(g.bracket_node_id) : undefined;
+    if (round === undefined) continue;
+    byRound.set(round, [...(byRound.get(round) ?? []), g]);
+  }
+  return [...byRound.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([round, list]) => ({ round, name: roundName(round, maxRound, playIn), games: list }));
+}
+
 export function roundName(round: number, totalRounds: number, playIn = false): string {
   if (playIn && round === 1) return "Play-in";
   const fromEnd = totalRounds - round;

@@ -80,11 +80,15 @@ const COLUMNS: Column[] = [
 export function SeasonTable({
   slug,
   rows,
+  defaultMode = "totals",
 }: {
   slug: string;
   rows: SeasonTableRow[];
+  /** Which view opens first. Playoffs open on per-game: with one or two
+      games each, averages are the comparison that means something. */
+  defaultMode?: Mode;
 }) {
-  const [mode, setMode] = useState<Mode>("totals");
+  const [mode, setMode] = useState<Mode>(defaultMode);
   const [sortKey, setSortKey] = useState<string>("pts");
   const [descending, setDescending] = useState(true);
 

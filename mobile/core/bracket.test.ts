@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBracket, hasPlayIn, maxPlayIn, resolveBracket, roundName, seedOrder } from "./bracket";
+import { buildBracket, hasPlayIn, maxPlayIn, playoffRounds, resolveBracket, roundName, seedOrder } from "./bracket";
 
 describe("seedOrder", () => {
   it("produces the classic 8-team pattern", () => {
@@ -130,5 +130,35 @@ describe("play-in", () => {
     expect(roundName(1, 3, true)).toBe("Play-in");
     expect(roundName(2, 3, true)).toBe("Semifinals");
     expect(roundName(3, 3, true)).toBe("Championship");
+  });
+});
+
+describe("playoffRounds", () => {
+  // The Senior S1 shape: one play-in (round 1), two semis (round 2), a final.
+  const nodes = [
+    { id: "pi", round: 1 },
+    { id: "s1", round: 2 },
+    { id: "s2", round: 2 },
+    { id: "f", round: 3 },
+  ];
+  const g = (id: string, node: string | null) => ({ id, bracket_node_id: node });
+
+  it("groups games by round, latest round first, with play-in names", () => {
+    const rounds = playoffRounds(nodes, [g("a", "pi"), g("b", "s1"), g("c", "s2")]);
+    expect(rounds.map((r) => [r.name, r.games.map((x) => x.id)])).toEqual([
+      ["Semifinals", ["b", "c"]],
+      ["Play-in", ["a"]],
+    ]);
+  });
+
+  it("keeps every game of a series in its round", () => {
+    const rounds = playoffRounds(nodes, [g("s1g1", "s1"), g("s1g2", "s1"), g("fin", "f")]);
+    expect(rounds[0].name).toBe("Championship");
+    expect(rounds[1].games.map((x) => x.id)).toEqual(["s1g1", "s1g2"]);
+  });
+
+  it("leaves out games that aren't in the bracket, and handles no bracket", () => {
+    expect(playoffRounds(nodes, [g("reg", null), g("stray", "gone")])).toEqual([]);
+    expect(playoffRounds([], [g("a", "pi")])).toEqual([]);
   });
 });
