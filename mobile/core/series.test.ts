@@ -155,7 +155,18 @@ describe("seriesSummary", () => {
 });
 
 describe("canChangeSeriesLength", () => {
-  const open = (highWins: number, lowWins: number) => ({ winner: null, highWins, lowWins });
+  const open = (highWins: number, lowWins: number) => ({
+    highWins,
+    lowWins,
+    decided: false,
+    downstreamStarted: false,
+  });
+  const done = (highWins: number, lowWins: number, downstreamStarted = false) => ({
+    highWins,
+    lowWins,
+    decided: true,
+    downstreamStarted,
+  });
 
   it("allows any length before a round starts", () => {
     expect(canChangeSeriesLength(7, [open(0, 0), open(0, 0)])).toEqual({ ok: true });
@@ -172,8 +183,30 @@ describe("canChangeSeriesLength", () => {
     if (!r.ok) expect(r.reason).toMatch(/already has 2 wins/);
   });
 
-  it("locks a round once any of its series is decided", () => {
-    const r = canChangeSeriesLength(7, [{ winner: H, highWins: 1, lowWins: 0 }, open(0, 0)]);
+  // Senior S1: both semis played as single games, the final made but not
+  // started. Making the semis a best of 3 keeps both games as game 1.
+  it("reopens single-game semis as best of 3 led 1-0 while the final hasn't started", () => {
+    expect(canChangeSeriesLength(3, [done(1, 0), done(0, 1)])).toEqual({ ok: true });
+  });
+
+  it("refuses to reopen once the next round has tipped off", () => {
+    const r = canChangeSeriesLength(3, [done(1, 0, true), done(1, 0)]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/next round has already started/);
+  });
+
+  it("never reopens a decided championship", () => {
+    const r = canChangeSeriesLength(3, [done(1, 0)], { finalRound: true });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/championship/);
+  });
+
+  it("allows lengthening the final before it's decided", () => {
+    expect(canChangeSeriesLength(7, [open(1, 1)], { finalRound: true })).toEqual({ ok: true });
+  });
+
+  it("can't shorten a decided series to nothing — that's the win rule", () => {
+    const r = canChangeSeriesLength(1, [done(2, 0)]);
     expect(r.ok).toBe(false);
   });
 });

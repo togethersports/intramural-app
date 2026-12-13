@@ -1792,7 +1792,10 @@ export async function catchUpBracket(seasonId: string): Promise<void> {
 }
 
 /** Set how many games a playoff round's series is: best of 1, 3, 5 or 7.
-    Changeable mid-round as long as it can't retroactively decide a series. */
+    Changeable mid-round — even after the round's games are played, which
+    reopens its series with those games standing as the first ones — as long
+    as it can't decide a series retroactively and the next round hasn't
+    started. */
 export async function setSeriesLengthAction(
   _prev: ActionState,
   formData: FormData,
@@ -1815,25 +1818,41 @@ export async function setSeriesLengthAction(
   const { data: admin } = await supabase.rpc("is_league_admin", { p_league: season.league_id });
   if (!admin) return { error: "Only the commissioner or a league admin can set series lengths." };
 
-  const { data: nodes } = await supabase
+  const { data: allNodes } = await supabase
     .from("bracket_nodes")
-    .select("id, winner_team_id")
-    .eq("season_id", seasonId)
-    .eq("round", round);
-  if (!nodes?.length) return { error: "That round isn't in the bracket." };
+    .select("id, round, home_source, away_source, winner_team_id")
+    .eq("season_id", seasonId);
+  const nodes = (allNodes ?? []).filter((n) => (n.round as number) === round);
+  if (!nodes.length) return { error: "That round isn't in the bracket." };
+  const finalRound = Math.max(...(allNodes ?? []).map((n) => n.round as number)) === round;
 
-  const states = await Promise.all(
+  // Where each slot stands, and whether the next-round game its winner feeds
+  // has tipped off. A slot decided by a bye has no games: it stays decided.
+  const slots = await Promise.all(
     nodes.map(async (n) => {
       const games = await slotGames(supabase, n.id as string);
-      if (games.length === 0) {
-        return { winner: (n.winner_team_id as string | null) ?? null, highWins: 0, lowWins: 0 };
-      }
-      const s = seriesState(bestOf, games[0].home_team_id, games[0].away_team_id, games);
-      // A slot already settled under the old length stays settled.
-      return { ...s, winner: (n.winner_team_id as string | null) ?? null };
+      const fed = (allNodes ?? []).filter(
+        (m) => m.home_source === `winner:${n.id}` || m.away_source === `winner:${n.id}`,
+      );
+      const fedGames = (
+        await Promise.all(fed.map((m) => slotGames(supabase, m.id as string)))
+      ).flat();
+      const state =
+        games.length > 0
+          ? seriesState(bestOf, games[0].home_team_id, games[0].away_team_id, games)
+          : null;
+      return {
+        id: n.id as string,
+        fed: fed.map((m) => m.id as string),
+        fedGames,
+        highWins: state?.highWins ?? 0,
+        lowWins: state?.lowWins ?? 0,
+        decided: Boolean(n.winner_team_id) && games.length > 0,
+        downstreamStarted: fedGames.some((g) => g.status !== "scheduled"),
+      };
     }),
   );
-  const check = canChangeSeriesLength(bestOf, states);
+  const check = canChangeSeriesLength(bestOf, slots, { finalRound });
   if (!check.ok) return { error: check.reason };
 
   const { error } = await supabase
@@ -1842,10 +1861,39 @@ export async function setSeriesLengthAction(
     .eq("id", seasonId);
   if (error) return { error: error.message };
 
+  // Reopen every slot that was decided under the old length. Its games stand
+  // exactly as played; only the recorded winner comes off, the next round's
+  // not-yet-started game (made when that winner advanced) is taken down, and
+  // the series' next game is scheduled. The next round's game is made again,
+  // automatically, once both of its series are decided.
+  let reopened = 0;
+  for (const s of slots.filter((x) => x.decided)) {
+    const unstarted = s.fedGames.filter((g) => g.status === "scheduled").map((g) => g.id);
+    if (unstarted.length) {
+      const { error: delError } = await supabase.from("games").delete().in("id", unstarted);
+      if (delError) return { error: `Couldn't take down the next round's game: ${delError.message}` };
+    }
+    if (s.fed.length) {
+      await supabase.from("bracket_nodes").update({ game_id: null }).in("id", s.fed);
+    }
+    const { error: nodeError } = await supabase
+      .from("bracket_nodes")
+      .update({ winner_team_id: null })
+      .eq("id", s.id);
+    if (nodeError) return { error: nodeError.message };
+    await progressSeries(seasonId, s.id);
+    reopened++;
+  }
+
   revalidateLeague(slug);
   return {
     error: null,
-    notice: bestOf === 1 ? "That round is single games." : `That round is now best of ${bestOf}.`,
+    notice:
+      bestOf === 1
+        ? "That round is single games."
+        : reopened > 0
+          ? `That round is now best of ${bestOf}. The games already played count as game 1, and game 2 is scheduled.`
+          : `That round is now best of ${bestOf}.`,
   };
 }
 

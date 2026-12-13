@@ -98,23 +98,27 @@ export function GenerateBracketForm({
   );
 }
 
-/** One round's series length — best of 1, 3, 5 or 7. The server refuses a
-    change that would decide a series retroactively, and says why. */
+/** One round's series length — best of 1, 3, 5 or 7. Lengthening a played
+    round reopens it: the games stand and the next one is scheduled. The
+    server refuses a change that would decide a series retroactively, and
+    says why. */
 export function SeriesLengthForm({
   slug,
   seasonId,
   round,
   roundLabel,
   bestOf,
-  locked,
+  lockReason,
 }: {
   slug: string;
   seasonId: string;
   round: number;
   roundLabel: string;
   bestOf: number;
-  /** A series in this round is decided — show the length, no control. */
-  locked: boolean;
+  /** Why this round's length can no longer change — the championship is
+      decided, or the next round is under way. Null: still changeable, even
+      if its games are played (lengthening reopens the series). */
+  lockReason: string | null;
 }) {
   const [state, formAction, pending] = useActionState(setSeriesLengthAction, initial);
   const [value, setValue] = useState(String(bestOf));
@@ -125,9 +129,9 @@ export function SeriesLengthForm({
       <input type="hidden" name="round" value={round} />
       <div className="flex flex-wrap items-center gap-3">
         <span className="min-w-[8.5rem] text-[15px] font-semibold">{roundLabel}</span>
-        {locked ? (
+        {lockReason ? (
           <span className="text-[14px] text-ink-muted">
-            {bestOf === 1 ? "Single game" : `Best of ${bestOf}`} · decided, locked
+            {bestOf === 1 ? "Single game" : `Best of ${bestOf}`} · locked, {lockReason}
           </span>
         ) : (
           <>

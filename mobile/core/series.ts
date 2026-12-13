@@ -137,27 +137,57 @@ export function seriesSummary(state: SeriesState, highName: string, lowName: str
   return h > l ? `${highName} leads ${h}–${l}` : `${lowName} leads ${l}–${h}`;
 }
 
+/** One bracket slot of the round being changed, as it stands right now. */
+export interface SlotForChange {
+  highWins: number;
+  lowWins: number;
+  /** The slot already has a winner recorded under the current length. */
+  decided: boolean;
+  /** The next-round game this slot's winner feeds has tipped off (live or
+      finished). Reopening the slot would pull a team out of a game already
+      underway. */
+  downstreamStarted: boolean;
+}
+
 /**
- * Whether a round's length can change to `bestOf`. Never once any series in
- * the round is decided, and never to a length some team has already won —
- * shortening a 2–0 best of 7 to a best of 3 would crown them retroactively.
+ * Whether a round's length can change to `bestOf`.
+ *
+ * Lengthening is allowed even after a round's games are played: the games
+ * stand as played and count toward the longer series, so a single-game
+ * semifinal already won 1–0 becomes a best of 3 led 1–0. What can't happen:
+ * - shortening to a length someone has already won (a 2–0 best of 7 to a
+ *   best of 3 would crown them retroactively),
+ * - reopening a series whose winner has already started the next round,
+ * - reopening the championship once it's decided.
  * Returns the reason when it can't, phrased to name the fix.
  */
 export function canChangeSeriesLength(
   bestOf: SeriesLength,
-  roundStates: Pick<SeriesState, "winner" | "highWins" | "lowWins">[],
+  slots: SlotForChange[],
+  { finalRound = false }: { finalRound?: boolean } = {},
 ): { ok: true } | { ok: false; reason: string } {
-  if (roundStates.some((s) => s.winner)) {
-    return {
-      ok: false,
-      reason: "A series in this round is already decided, so its length is locked.",
-    };
-  }
-  const most = Math.max(0, ...roundStates.map((s) => Math.max(s.highWins, s.lowWins)));
-  if (most >= winsNeeded(bestOf)) {
+  const needed = winsNeeded(bestOf);
+  const most = Math.max(0, ...slots.map((s) => Math.max(s.highWins, s.lowWins)));
+  if (most >= needed) {
     return {
       ok: false,
       reason: `A team in this round already has ${most} win${most === 1 ? "" : "s"}, so best of ${bestOf} would end its series on the spot. Pick a longer series.`,
+    };
+  }
+  // From here every slot is undecided under the new length; a slot decided
+  // under the old one would reopen.
+  const reopening = slots.filter((s) => s.decided);
+  if (finalRound && reopening.length > 0) {
+    return {
+      ok: false,
+      reason: "The championship is already decided, so its length is locked.",
+    };
+  }
+  if (reopening.some((s) => s.downstreamStarted)) {
+    return {
+      ok: false,
+      reason:
+        "The next round has already started, so this round's series can't be reopened. Change it before the next round tips off.",
     };
   }
   return { ok: true };

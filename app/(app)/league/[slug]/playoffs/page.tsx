@@ -307,12 +307,28 @@ export default async function PlayoffsPage({
               <p className="text-[15px] font-semibold">Series length</p>
               <p className="max-w-[60ch] text-[14px] text-ink-body">
                 Make any round a best of 3, 5 or 7. The higher seed hosts games 1, 2,
-                5 and 7. You can lengthen a round mid-series, but not shorten it past
-                a win someone already has.
+                5 and 7. You can lengthen a round even after its games are played —
+                they count as the first games of the series and the next one is
+                scheduled — until the next round tips off. You can&rsquo;t shorten a
+                round past a win someone already has.
               </p>
             </div>
             {rounds.map((round) => {
               const roundNodes = nodes.filter((n) => n.round === round);
+              const decided = roundNodes.filter((n) => n.winner_team_id && gamesBySlot.has(n.id));
+              // Locked once there's nothing left to reopen: the championship is
+              // decided, or a decided series' winner has started the next round.
+              const nextRoundStarted = decided.some((n) =>
+                nodes
+                  .filter((m) => m.home_source === `winner:${n.id}` || m.away_source === `winner:${n.id}`)
+                  .some((m) => (gamesBySlot.get(m.id) ?? []).some((g) => g.status !== "scheduled")),
+              );
+              const lockReason =
+                round === maxRound && decided.length > 0
+                  ? "championship decided"
+                  : nextRoundStarted
+                    ? "next round under way"
+                    : null;
               return (
                 <SeriesLengthForm
                   key={round}
@@ -321,7 +337,7 @@ export default async function PlayoffsPage({
                   round={round}
                   roundLabel={roundName(round, maxRound, playIn)}
                   bestOf={lengthOf(round)}
-                  locked={roundNodes.some((n) => n.winner_team_id)}
+                  lockReason={lockReason}
                 />
               );
             })}
